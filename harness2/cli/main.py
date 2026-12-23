@@ -44,6 +44,7 @@ COMMANDS = (
     "demo",
     "bridge",
     "completion",
+    "telemetry",
 )
 ALIASES = {"harness2-" + name: name for name in ("judge", "report", "setup", "demo", "bridge")}
 ALIASES["harness2-check"] = "doctor"
