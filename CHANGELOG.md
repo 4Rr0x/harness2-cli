@@ -14,9 +14,15 @@ The first release of Harness² CLI, a general-purpose version of
 
 - Native Antigravity CLI (`agy`) executor and improver support, with isolated profile configuration, managed process cancellation, structured telemetry, CLI setup/doctor integration, documentation, and offline regression tests.
 
+- `harness2 telemetry`: a local summary of the sessions Claude Code, Codex and Antigravity
+  recorded on this machine. Token totals include Claude Code's Advisor calls, and a forked Codex
+  thread stays separate from its parent. Each session has one model and one role, so Advisor
+  tokens appear under the session's main model. See the
+  [command reference](docs/cli.md#telemetry) for what it reads and stores, and its limits.
+
 - One `harness2` command with subcommands: `init`, `doctor`, `task`, `run`, `status`,
   `stop`, `diff`, `eval`, `apply`, `judge`, `report`, `runs`, `config`, `chat`, `guide`, `login`,
-  `setup`, `demo`, `bridge`, `completion`.
+  `setup`, `demo`, `bridge`, `completion`, `telemetry`.
 - Your own tasks: `.harness2/tasks/<id>/task.md` with optional `task.toml`, run in a clean
   git worktree of your repository or in a scratch directory, graded optionally by a `check`
   command or a `rubric.md`.

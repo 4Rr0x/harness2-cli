@@ -238,6 +238,80 @@ It prints the `[providers.bridge]` table to add to your config and the key to pu
 
 Print a shell completion script; see [below](#shell-completion).
 
+### `telemetry`
+
+Summarise the agent sessions already recorded on this machine by Claude Code, Codex and
+Antigravity (`agy`), including those harness2 did not start. It makes no model or network
+calls. It is separate from the `telemetry.json` that each rollout writes.
+
+| Command | Meaning |
+|---|---|
+| `telemetry sync` | Import new and changed sessions. `--platform {claude,codex,agy}` (repeatable) and `--session-id ID` limit it, `--force` reads unchanged files again, and `--agy-home DIR` (repeatable) adds an AGY profile whose home is `DIR`. |
+| `telemetry status` | Database, last import, errors and sessions per platform. |
+| `telemetry report` | Tokens, time and tool calls by platform and role; `--json` adds model, project, reasoning level and tools. `--period {daily,weekly,all}`, `--days N`, `--platform`, `--project`. |
+| `telemetry coverage` | How many sessions have each metric. |
+| `telemetry config-history` | When the agents' configuration changed. |
+| `telemetry prune` | Delete rows older than `--days N` (default 90). Over `--max-mb N` (default 100) it also drops the 5,000 oldest hook events. `--dry-run` only counts. |
+
+`status`, `report` and `coverage` sync first unless you pass `--no-sync` or set
+`HARNESS2_TELEMETRY_ENABLED=0`. `telemetry --db PATH <command>` uses another database.
+
+**What it reads**, always from the default locations in your home directory:
+
+- Claude Code: `~/.claude/projects/`, subagent transcripts included.
+- Codex: `~/.codex/sessions/` and `~/.codex/state_5.sqlite`.
+- Antigravity: `~/.gemini/antigravity-cli/`, and the same folder in each `--agy-home`.
+- Each agent's settings, instruction, MCP and hook files, to hash them. From Claude Code's
+  settings it also records the default model and the names of enabled plugins.
+- An optional hook log, `~/.local/state/harness2/hook_events.jsonl`
+  (`HARNESS2_TELEMETRY_HOOK_LOG`). harness2 installs no hooks: the log exists only if yours
+  write it. Each line is a JSON object with `event_uid`, `hook_event_name`, `ts`, `platform`
+  and `session_id`, and optionally `parent_session_id`, `agent_id`, `agent_type`, `tool_name`,
+  `tool_use_id`, `is_nested`, `permission_mode`, `project_id`, `cwd_hash`, `decision`,
+  `outcome`, `reason_code`, `stop_hook_active` and `latency_ms`. Other keys are not imported.
+  Events with unfamiliar values are stored but never classified. For Antigravity,
+  only the values `delegation`, `escalation` and `quota_exhausted` in `reason_code` (or
+  `quota_exhausted` in `outcome`) are counted.
+
+**What it stores**, in `~/.local/state/harness2/telemetry.db` (`HARNESS2_TELEMETRY_DB`),
+readable only by you: session ids and parents, transcript paths, project folder names, Git
+branch, commit and remote URL without credentials, model, role, token counts, times, tool names
+and counts, errors, hook events and configuration hashes. Prompts, replies, tool input and
+output, and file contents are read but not stored. Nothing leaves the machine. The folder that
+holds the database is made private too (mode 700), so give `--db` a folder of its own.
+
+**Totals and attribution.** Token totals count each request in a transcript once. Claude Code
+records an Advisor call only in `usage.iterations`, so those entries are added to the session's
+totals. The attribution of those totals has limits:
+
+- A row has one model: the one most used (Claude Code, Antigravity) or used last (Codex).
+  `report --json` puts all of the row's tokens under it, including Advisor tokens and tokens from
+  before or after a model switch.
+- Advisor calls are not a separate row or role, and their reasoning tokens are not reported.
+- `orchestrator` is the default for Codex and Antigravity sessions without a parent or a
+  recorded role. It does not mean the session delegated work.
+- A Claude Code session continued in a new transcript repeats earlier messages, which then
+  count in both sessions.
+- A forked Codex thread starts with a copy of its parent's history, so its tool and error counts
+  can include the parent's. A thread split over several files keeps only the last file by name.
+
+**Reading sessions again.** `sync` skips files that have not changed, so after an upgrade that
+corrects a metric, old rows keep their old values until you run `telemetry sync --force`:
+
+- A forced sync also replaces each session's configuration fingerprint with today's. The
+  fingerprint describes the configuration when the session was last read, not when it ran.
+- A value that a new reading no longer finds keeps what was stored before.
+- Sessions stay after their transcripts are deleted, until `prune`. `sync --force` brings pruned
+  sessions back if their transcripts still exist.
+- Status and parent links kept in the agents' own databases are refreshed only when the
+  transcript itself changes, or with `--force`.
+
+**Databases from a newer harness2.** The schema version is not checked. An older harness2 opens
+a newer database, writes the columns it knows, and leaves the version and any extra tables
+alone; it neither reports nor prunes those tables. This is tested with schema 2, which only adds
+a table. A later schema that changes existing columns may not work, so back up the database or
+use a separate one with `--db` before mixing versions.
+
 ## Exit codes
 
 | Code | Meaning |
