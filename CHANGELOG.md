@@ -10,6 +10,11 @@ The first release of Harness² CLI, a general-purpose version of
 [google-research/harness2](https://github.com/google-research/harness2) (forked at
 `1cfe254`). The method and its prompts are unchanged; everything around them is new.
 
+### Fixed
+
+- Retry telemetry transcripts after a failed session write. The sync records file progress
+  only after saving the sessions.
+
 ### Added
 
 - Native Antigravity CLI (`agy`) executor and improver support, with isolated profile configuration, managed process cancellation, structured telemetry, CLI setup/doctor integration, documentation, and offline regression tests.

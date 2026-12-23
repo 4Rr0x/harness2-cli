@@ -237,6 +237,7 @@ def sync_all(
                         files.append(sf)
 
         batch = []
+        watermarks = []
         for path in files:
             pstat["scanned"] += 1
             try:
@@ -263,17 +264,22 @@ def sync_all(
                 stats["errors"] += 1
             if rec is not None:
                 batch.append(rec)
-            store.set_watermark(
-                source_path=str(path),
-                platform="claude",
-                file_size=fsize,
-                mtime_ns=mtime_ns,
-                head_hash=hhash,
-                last_byte_offset=fsize,
-                malformed_lines=bad,
-                status="ok" if rec else "empty",
+            watermarks.append(
+                dict(
+                    source_path=str(path),
+                    platform="claude",
+                    file_size=fsize,
+                    mtime_ns=mtime_ns,
+                    head_hash=hhash,
+                    last_byte_offset=fsize,
+                    malformed_lines=bad,
+                    status="ok" if rec else "empty",
+                )
             )
+        # A failed session write must leave its input eligible for an ordinary retry.
         pstat["imported"] = store.upsert_sessions(batch)
+        for watermark in watermarks:
+            store.set_watermark(**watermark)
         stats["platforms"]["claude"] = pstat
 
     # 3. Codex CLI rollouts
@@ -286,6 +292,7 @@ def sync_all(
             files = [f for f in files if session_id in f.name]
 
         batch = []
+        watermarks = []
         for path in files:
             pstat["scanned"] += 1
             try:
@@ -310,17 +317,21 @@ def sync_all(
                 stats["errors"] += 1
             if rec is not None:
                 batch.append(rec)
-            store.set_watermark(
-                source_path=str(path),
-                platform="codex",
-                file_size=fsize,
-                mtime_ns=mtime_ns,
-                head_hash=hhash,
-                last_byte_offset=fsize,
-                malformed_lines=bad,
-                status="ok" if rec else "empty",
+            watermarks.append(
+                dict(
+                    source_path=str(path),
+                    platform="codex",
+                    file_size=fsize,
+                    mtime_ns=mtime_ns,
+                    head_hash=hhash,
+                    last_byte_offset=fsize,
+                    malformed_lines=bad,
+                    status="ok" if rec else "empty",
+                )
             )
         pstat["imported"] = store.upsert_sessions(batch)
+        for watermark in watermarks:
+            store.set_watermark(**watermark)
         stats["platforms"]["codex"] = pstat
 
     # 4. AGY transcripts & conversation summaries (the user's home + agy_homes)
@@ -333,6 +344,7 @@ def sync_all(
             agy_hooks_by_session[row["session_id"]].append(row)
 
         batch = []
+        watermarks = []
         for agy_home in agy_dirs:
             summaries, child_counts = load_agy_db_metadata(agy_home)
             swarm_by_cid = load_agy_swarm_metadata(agy_home)
@@ -377,17 +389,21 @@ def sync_all(
                     stats["errors"] += 1
                 if rec is not None:
                     batch.append(rec)
-                store.set_watermark(
-                    source_path=str(tpath),
-                    platform="agy",
-                    file_size=fsize,
-                    mtime_ns=mtime_ns,
-                    head_hash=hhash,
-                    last_byte_offset=fsize,
-                    malformed_lines=bad,
-                    status="ok" if rec else "empty",
+                watermarks.append(
+                    dict(
+                        source_path=str(tpath),
+                        platform="agy",
+                        file_size=fsize,
+                        mtime_ns=mtime_ns,
+                        head_hash=hhash,
+                        last_byte_offset=fsize,
+                        malformed_lines=bad,
+                        status="ok" if rec else "empty",
+                    )
                 )
         pstat["imported"] = store.upsert_sessions(batch)
+        for watermark in watermarks:
+            store.set_watermark(**watermark)
         stats["platforms"]["agy"] = pstat
 
     return stats
