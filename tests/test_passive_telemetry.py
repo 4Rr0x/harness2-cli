@@ -53,6 +53,43 @@ class PassiveTelemetryTests(unittest.TestCase):
         self.hook_log = self.root / "state" / "hook_events.jsonl"
         self.store = TelemetryStore(self.db_path)
 
+    def test_failed_session_write_leaves_transcript_eligible_for_retry(self):
+        transcript = self.home / ".claude" / "projects" / "example" / "retry.jsonl"
+        _write_jsonl(
+            transcript,
+            [
+                {
+                    "type": "assistant",
+                    "message": {
+                        "id": "message",
+                        "model": "claude-sonnet-5-5",
+                        "usage": {"input_tokens": 10, "output_tokens": 7},
+                    },
+                }
+            ],
+        )
+        kwargs = dict(platforms=("claude",), home_dir=self.home, hook_log_path=self.hook_log)
+        with contextlib.closing(sqlite3.connect(self.db_path)) as conn, conn:
+            conn.execute(
+                "CREATE TRIGGER reject_insert BEFORE INSERT ON sessions "
+                "BEGIN SELECT RAISE(ABORT, 'test write failure'); END"
+            )
+
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "test write failure"):
+            sync_all(self.store, **kwargs)
+        self.assertIsNone(self.store.get_watermark(str(transcript)))
+
+        with contextlib.closing(sqlite3.connect(self.db_path)) as conn, conn:
+            conn.execute("DROP TRIGGER reject_insert")
+        self.assertEqual(sync_all(self.store, **kwargs)["platforms"]["claude"]["imported"], 1)
+        self.assertEqual(
+            sync_all(self.store, **kwargs)["platforms"]["claude"]["skipped_unchanged"], 1
+        )
+        self.assertEqual(
+            self.store.query("SELECT gross_total_tokens FROM sessions"),
+            [{"gross_total_tokens": 17}],
+        )
+
     # 1, 2, 3, 4, 12: Accurate accounting, idempotency, dedup, parent/subagent, mode detection
     def test_claude_codex_agy_accuracy_dedup_correlation_and_mode(self):
         # --- Claude main + subagent + Code Mode ---
@@ -654,7 +691,7 @@ class PassiveTelemetryTests(unittest.TestCase):
             self.assertIsNotNone(parsed)
 
         st = status_report(self.store)
-        self.assertEqual(st["schema_version"], 1)
+        self.assertEqual(st["schema_version"], 3)
         rep = usage_report(self.store, period="all")
         self.assertIn("OBSERVATIONAL ONLY", rep["note"])
         cov = coverage_report(self.store)

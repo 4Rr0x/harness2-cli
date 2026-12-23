@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -126,7 +126,7 @@ def parse_claude_transcript(
     runtime_version: str | None = None
     permission_mode: str | None = None
     models: Counter[str] = Counter()
-    msg_usage: dict[str, dict[str, Any]] = {}
+    msg_usage: dict[str, tuple[dict[str, Any], str | None]] = {}
     seen_tool_ids: set[str] = set()
     top_tools: Counter[str] = Counter()
     nested_tools: Counter[str] = Counter()
@@ -232,10 +232,16 @@ def parse_claude_transcript(
                         effort_seen = eff.strip()
                 if not is_virtual and isinstance(msg.get("usage"), dict):
                     mid = msg.get("id") or obj.get("uuid")
-                    if isinstance(mid, str) and mid:
-                        msg_usage[mid] = msg["usage"]
                     model_name = msg.get("model")
-                    if isinstance(model_name, str) and model_name:
+                    if not isinstance(model_name, str) or not model_name.strip():
+                        model_name = None
+                    if isinstance(mid, str) and mid:
+                        previous = msg_usage.get(mid)
+                        msg_usage[mid] = (
+                            msg["usage"],
+                            model_name or (previous[1] if previous else None),
+                        )
+                    if model_name:
                         models[model_name] += 1
 
                 content = msg.get("content")
@@ -300,18 +306,47 @@ def parse_claude_transcript(
         return None, malformed
 
     # Normalize tokens using Harness2's TelemetryNormalizer without double-counting
-    turns = list(msg_usage.values())
-    # Top-level usage counts the primary's own requests; an Advisor call appears only as an
-    # `advisor_message` entry in usage.iterations. Token columns therefore include Advisor tokens
-    # while `model` stays the primary's.
-    billed = [it for u in turns for it in (u.get("iterations") or [u])]
+    billed_by_actor: dict[tuple[str, str | None], list[dict[str, Any]]] = defaultdict(list)
+    transcript_role = "subagent" if is_subagent else "primary"
+    for usage, model in msg_usage.values():
+        # Iterations replace the top-level counters and include any Advisor requests.
+        for request in usage.get("iterations") or [usage]:
+            is_advisor = request.get("type") == "advisor_message"
+            request_model = request.get("model")
+            if not isinstance(request_model, str) or not request_model.strip():
+                request_model = None if is_advisor else model
+            actor = (
+                "advisor" if is_advisor else transcript_role,
+                redact_text(request_model, max_len=80),
+            )
+            billed_by_actor[actor].append(request)
+    billed = [request for requests in billed_by_actor.values() for request in requests]
     norm = TelemetryNormalizer.normalize_anthropic(billed if billed else {})
     cache_creation = (
         sum(int(u.get("cache_creation_input_tokens") or 0) for u in billed) if billed else None
     )
+    attribution = []
+    for (actor_role, actor_model), requests in billed_by_actor.items():
+        usage = TelemetryNormalizer.normalize_anthropic(requests)
+        attribution.append(
+            {
+                "role": actor_role,
+                "model": actor_model,
+                "gross_total_tokens": usage.total_tokens,
+                "gross_input_tokens": usage.gross_input_tokens,
+                "uncached_input_tokens": usage.uncached_input_tokens,
+                "cached_input_tokens": usage.cached_input_tokens,
+                "cache_creation_tokens": sum(
+                    int(request.get("cache_creation_input_tokens") or 0) for request in requests
+                ),
+                "output_tokens": usage.output_tokens,
+                "net_compute_tokens": usage.net_compute_tokens,
+            }
+        )
 
     # Thinking tokens: prefer per-message output_tokens_details when non-zero;
     # fall back to cost-state ONLY when there are no subagents (since cost-state aggregates children).
+    turns = [usage for usage, _ in msg_usage.values()]
     msg_thinking = sum(
         int((u.get("output_tokens_details") or {}).get("thinking_tokens") or 0) for u in turns
     )
@@ -441,6 +476,7 @@ def parse_claude_transcript(
             cost_basis=cost_basis,
             actual_spend_usd=actual_spend,
             subscription_usage_json=dumps_compact(sub_usage),
+            usage_by_model_role_json=dumps_compact(attribution) if attribution else None,
             wall_clock_seconds=wall_seconds,
             api_duration_seconds=api_seconds,
             model_round_trips=len(msg_usage) if msg_usage else None,

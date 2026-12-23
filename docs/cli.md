@@ -284,10 +284,14 @@ holds the database is made private too (mode 700), so give `--db` a folder of it
 records an Advisor call only in `usage.iterations`, so those entries are added to the session's
 totals. The attribution of those totals has limits:
 
-- A row has one model: the one most used (Claude Code, Antigravity) or used last (Codex).
-  `report --json` puts all of the row's tokens under it, including Advisor tokens and tokens from
-  before or after a model switch.
-- Advisor calls are not a separate row or role, and their reasoning tokens are not reported.
+- The session summary still uses one model: the one most used (Claude Code, Antigravity) or
+  used last (Codex). The `by_model` field groups whole sessions by that label.
+- `report` also shows Claude token usage by observed model and request role, with separate
+  primary, subagent, and Advisor totals. The JSON field `claude_usage_by_model_role` includes
+  the token counters and coverage. Missing model names are reported as unknown. Advisor
+  reasoning tokens and costs by role are unavailable.
+- Older Claude rows have aggregate totals until their transcripts are read again. Totals for
+  those rows are shown separately in `tokens_without_breakdown` rather than assigned to a role.
 - `orchestrator` is the default for Codex and Antigravity sessions without a parent or a
   recorded role. It does not mean the session delegated work.
 - A Claude Code session continued in a new transcript repeats earlier messages, which then
@@ -306,11 +310,11 @@ corrects a metric, old rows keep their old values until you run `telemetry sync 
 - Status and parent links kept in the agents' own databases are refreshed only when the
   transcript itself changes, or with `--force`.
 
-**Databases from a newer harness2.** The schema version is not checked. An older harness2 opens
-a newer database, writes the columns it knows, and leaves the version and any extra tables
-alone; it neither reports nor prunes those tables. This is tested with schema 2, which only adds
-a table. A later schema that changes existing columns may not work, so back up the database or
-use a separate one with `--db` before mixing versions.
+**Database compatibility.** The attribution upgrade adds one nullable column and keeps
+existing rows and fingerprints. It preserves any additional tables, including the delegation
+table used by schema 2 builds. Mixed-version clients can refresh session totals independently
+of the breakdown. The report treats a breakdown whose counters disagree with the current
+session totals as unavailable. Use a separate database with `--db` when testing a different build.
 
 ## Exit codes
 

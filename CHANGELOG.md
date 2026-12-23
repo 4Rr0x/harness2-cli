@@ -10,14 +10,19 @@ The first release of Harness² CLI, a general-purpose version of
 [google-research/harness2](https://github.com/google-research/harness2) (forked at
 `1cfe254`). The method and its prompts are unchanged; everything around them is new.
 
+### Fixed
+
+- Retry telemetry transcripts after a failed session write. The sync records file progress
+  only after saving the sessions.
+
 ### Added
 
 - Native Antigravity CLI (`agy`) executor and improver support, with isolated profile configuration, managed process cancellation, structured telemetry, CLI setup/doctor integration, documentation, and offline regression tests.
 
 - `harness2 telemetry`: a local summary of the sessions Claude Code, Codex and Antigravity
   recorded on this machine. Token totals include Claude Code's Advisor calls, and a forked Codex
-  thread stays separate from its parent. Each session has one model and one role, so Advisor
-  tokens appear under the session's main model. See the
+  thread stays separate from its parent. Claude reports include a token breakdown by observed
+  model and role, including Advisor usage. See the
   [command reference](docs/cli.md#telemetry) for what it reads and stores, and its limits.
 
 - One `harness2` command with subcommands: `init`, `doctor`, `task`, `run`, `status`,
