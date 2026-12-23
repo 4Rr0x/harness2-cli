@@ -691,7 +691,7 @@ class PassiveTelemetryTests(unittest.TestCase):
             self.assertIsNotNone(parsed)
 
         st = status_report(self.store)
-        self.assertEqual(st["schema_version"], 1)
+        self.assertEqual(st["schema_version"], 3)
         rep = usage_report(self.store, period="all")
         self.assertIn("OBSERVATIONAL ONLY", rep["note"])
         cov = coverage_report(self.store)

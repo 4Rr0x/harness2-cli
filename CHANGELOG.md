@@ -21,8 +21,8 @@ The first release of Harness² CLI, a general-purpose version of
 
 - `harness2 telemetry`: a local summary of the sessions Claude Code, Codex and Antigravity
   recorded on this machine. Token totals include Claude Code's Advisor calls, and a forked Codex
-  thread stays separate from its parent. Each session has one model and one role, so Advisor
-  tokens appear under the session's main model. See the
+  thread stays separate from its parent. Claude reports include a token breakdown by observed
+  model and role, including Advisor usage. See the
   [command reference](docs/cli.md#telemetry) for what it reads and stores, and its limits.
 
 - One `harness2` command with subcommands: `init`, `doctor`, `task`, `run`, `status`,

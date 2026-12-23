@@ -22,6 +22,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from .schema import ATTRIBUTION_TOKEN_COLUMNS
 from .store import TelemetryStore
 from .sync import default_hook_events_path
 
@@ -300,6 +301,63 @@ def _aggregate_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _sum_attribution(rows: list[dict[str, Any]]) -> dict[str, int | None]:
+    totals = {}
+    for column in ATTRIBUTION_TOKEN_COLUMNS:
+        counts = [row[column] for row in rows if row[column] is not None]
+        totals[column] = sum(counts) if counts else None
+    return totals
+
+
+def _claude_usage_by_model_role(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    grouped: dict[tuple[str, str | None], list[dict[str, Any]]] = defaultdict(list)
+    with_breakdown = 0
+    without_breakdown = []
+    for row in rows:
+        if row["gross_total_tokens"] is None:
+            continue
+        try:
+            entries = json.loads(row.get("usage_by_model_role_json") or "null")
+        except (TypeError, ValueError):
+            entries = None
+        valid = (
+            isinstance(entries, list)
+            and entries
+            and all(
+                isinstance(entry, dict)
+                and entry.get("role") in ("primary", "subagent", "advisor")
+                and "model" in entry
+                and (entry["model"] is None or isinstance(entry["model"], str))
+                and all(
+                    column in entry and (entry[column] is None or type(entry[column]) is int)
+                    for column in ATTRIBUTION_TOKEN_COLUMNS
+                )
+                for entry in entries
+            )
+        )
+        # Older binaries may refresh session totals without updating the new column.
+        if not valid or _sum_attribution(entries) != {
+            column: row[column] for column in ATTRIBUTION_TOKEN_COLUMNS
+        }:
+            without_breakdown.append(row)
+            continue
+        with_breakdown += 1
+        for entry in entries:
+            grouped[(entry["role"], entry["model"])].append(entry)
+
+    return {
+        "sessions_with_breakdown": with_breakdown,
+        "sessions_without_breakdown": len(without_breakdown),
+        "tokens_without_breakdown": _sum_attribution(without_breakdown),
+        "usage": [
+            {"role": role, "model": model, **_sum_attribution(entries)}
+            for (role, model), entries in sorted(
+                grouped.items(), key=lambda item: (item[0][0], item[0][1] or "")
+            )
+        ],
+    }
+
+
 def usage_report(
     store: TelemetryStore,
     *,
@@ -359,6 +417,7 @@ def usage_report(
         "overall": _aggregate_rows(rows),
         "by_platform": {k: _aggregate_rows(v) for k, v in sorted(by_platform.items())},
         "by_model": {k: _aggregate_rows(v) for k, v in sorted(by_model.items())},
+        "claude_usage_by_model_role": _claude_usage_by_model_role(by_platform.get("claude", [])),
         "by_project": {k: _aggregate_rows(v) for k, v in sorted(by_project.items())},
         "by_reasoning_level": {k: _aggregate_rows(v) for k, v in sorted(by_effort.items())},
         "orchestrator_vs_subagent": {
@@ -455,6 +514,21 @@ def render_usage(data: dict[str, Any]) -> str:
             f"    {plat:<8} n={m['sessions']:<4} net={m.get('net_compute_tokens')} cache={m.get('cache_hit_rate')} "
             f"avg_s={m.get('wall_clock_avg_s')} mcp={m.get('mcp_calls')} err={m.get('errors_count')}"
         )
+    attribution = data.get("claude_usage_by_model_role")
+    if attribution and (
+        attribution["sessions_with_breakdown"] or attribution["sessions_without_breakdown"]
+    ):
+        lines += [
+            "",
+            "  CLAUDE TOKEN USAGE BY MODEL AND ROLE:",
+            f"    Sessions with breakdown: {attribution['sessions_with_breakdown']}"
+            f" | without: {attribution['sessions_without_breakdown']}",
+        ]
+        for entry in attribution["usage"]:
+            lines.append(
+                f"    {entry['role']:<8} {entry['model'] or 'unknown'} "
+                f"total={entry['gross_total_tokens']} net={entry['net_compute_tokens']}"
+            )
     lines.append("")
     lines.append("  ORCHESTRATOR VS SUBAGENT:")
     for k, m in data["orchestrator_vs_subagent"].items():

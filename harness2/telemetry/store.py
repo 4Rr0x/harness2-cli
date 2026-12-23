@@ -105,13 +105,27 @@ class TelemetryStore:
         with self._file_lock(exclusive=True):
             with self._connect() as conn:
                 conn.executescript(SCHEMA_DDL)
+                conn.execute("BEGIN IMMEDIATE")
                 row = conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()
                 current = int(row["v"]) if row and row["v"] is not None else 0
+                columns = {row["name"] for row in conn.execute("PRAGMA table_info(sessions)")}
+                if "usage_by_model_role_json" not in columns:
+                    conn.execute("ALTER TABLE sessions ADD COLUMN usage_by_model_role_json TEXT")
+                if current < 1:
+                    conn.execute(
+                        "INSERT INTO schema_migrations (version, applied_at, description) "
+                        "VALUES (?, ?, ?)",
+                        (1, utc_now_iso(), "Initial unified passive telemetry schema"),
+                    )
                 if current < SCHEMA_VERSION:
                     conn.execute(
-                        "INSERT OR IGNORE INTO schema_migrations (version, applied_at, description) "
+                        "INSERT INTO schema_migrations (version, applied_at, description) "
                         "VALUES (?, ?, ?)",
-                        (SCHEMA_VERSION, utc_now_iso(), "Initial unified passive telemetry schema"),
+                        (
+                            SCHEMA_VERSION,
+                            utc_now_iso(),
+                            "Session token attribution by model and role",
+                        ),
                     )
             ensure_private_file(self.db_path)
 

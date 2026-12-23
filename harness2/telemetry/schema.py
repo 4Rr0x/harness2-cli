@@ -20,7 +20,18 @@ import json
 from dataclasses import asdict, dataclass
 from typing import Any
 
-SCHEMA_VERSION = 1
+# Version 2 was used by builds with the optional AGY delegation table.
+SCHEMA_VERSION = 3
+
+ATTRIBUTION_TOKEN_COLUMNS = (
+    "gross_total_tokens",
+    "gross_input_tokens",
+    "uncached_input_tokens",
+    "cached_input_tokens",
+    "cache_creation_tokens",
+    "output_tokens",
+    "net_compute_tokens",
+)
 
 SCHEMA_DDL = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -63,6 +74,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     cost_basis TEXT,
     actual_spend_usd REAL,
     subscription_usage_json TEXT,
+    usage_by_model_role_json TEXT,
 
     wall_clock_seconds REAL,
     api_duration_seconds REAL,
@@ -210,6 +222,7 @@ class SessionRecord:
     cost_basis: str | None = None
     actual_spend_usd: float | None = None
     subscription_usage_json: str | None = None
+    usage_by_model_role_json: str | None = None
 
     wall_clock_seconds: float | None = None
     api_duration_seconds: float | None = None
